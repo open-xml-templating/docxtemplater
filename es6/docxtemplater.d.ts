@@ -36,7 +36,7 @@ declare namespace DXT {
 			(scope: any, context: ParserContext) => any
 		>;
 		parser(tag: string): Parser;
-		getValue(value: string, { part: Part }): any;
+		getValue(value: string, context: { part: Part }): any;
 	}
 
 	interface Rendered {
