@@ -1,3 +1,7 @@
+## 3.71.2
+
+Update typings for `renderAsync` and for scopeManager.getValue() (see #816)
+
 ## 3.71.1
 
 Bug fix for the Subtemplate module: when a tag such as `{:include xxx}` appeared inside a table in a template, the included document was not displayed in the generated document.
