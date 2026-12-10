@@ -202,7 +202,7 @@ declare class Docxtemplater<TZip = any> {
 	setData(data: any): this;
 	resolveData(data: any): Promise<any>;
 	render(data?: any): this;
-	renderAsync(data?: any): Promise<any>;
+	renderAsync(data?: any): Promise<this>;
 	getZip(): TZip;
 
 	loadZip(zip: TZip): this;

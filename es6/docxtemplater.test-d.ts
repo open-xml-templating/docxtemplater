@@ -185,6 +185,9 @@ const doc4 = new Docxtemplater(new PizZip("hello"));
 doc4.renderAsync({ a: "b" }).then(function () {
 	console.log("end");
 });
+
+expectType<Promise<Docxtemplater>>(doc3.renderAsync({ a: "b" }));
+
 const text = doc3.getFullText();
 const text2 = doc3.getFullText("word/heading1.xml");
 
