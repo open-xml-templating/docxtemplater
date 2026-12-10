@@ -359,6 +359,20 @@ new Docxtemplater(new PizZip("hello"), {
 					let value = options.scopeManager.getValue(part.value, {
 						part,
 					});
+					expectType<any>(value);
+
+					expectError(
+						options.scopeManager.getValue(part.value, {
+							part: 123,
+						})
+					);
+					expectError(
+						options.scopeManager.getValue(part.value, {
+							part: {},
+						})
+					);
+					expectError(options.scopeManager.getValue(part.value, {}));
+
 					return value;
 				}
 				return null;
