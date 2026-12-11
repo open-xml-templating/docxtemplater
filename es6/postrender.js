@@ -139,8 +139,13 @@ function writeUtf8(parts, output) {
 }
 
 function postrender(parts, options) {
+	const isText = options.fileType === "text";
 	for (let i = 0, len = parts.length; i < len; i++) {
-		if (typeof parts[i] === "number") {
+		const type = typeof parts[i];
+		if (isText && type !== "string") {
+			// Match the old concatenation semantics for text data.
+			parts[i] = "" + parts[i];
+		} else if (type === "number") {
 			parts[i] = parts[i].toString();
 		}
 	}

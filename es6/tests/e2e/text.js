@@ -12,6 +12,29 @@ describe("Text templating", () => {
 		);
 	});
 
+	it("should interpolate booleans and dates as text", () => {
+		const date = new Date("2024-01-01T00:00:00Z");
+		const doc = new TxtTemplater("{bool} | {date}");
+		expect(doc.render({ bool: true, date })).to.equal(
+			`true | ${date.toString()}`
+		);
+	});
+
+	it("should render an empty object as [object Object]", () => {
+		const doc = new TxtTemplater("{object}");
+		expect(doc.render({ object: {} })).to.equal("[object Object]");
+	});
+
+	it("should interpolate nested arrays and byte arrays as text data", () => {
+		const doc = new TxtTemplater("{array} | {bytes}");
+		expect(
+			doc.render({
+				array: [["a", "b"], 0, false, "c"],
+				bytes: new Uint8Array([65, 66]),
+			})
+		).to.equal("a,b0falsec | 65,66");
+	});
+
 	it("should not regress if data contains XML corrupt characters", () => {
 		const doc = new TxtTemplater("Hello {user}, how are you ?");
 		expect(doc.render({ user: "John\u0002" })).to.be.equal(
@@ -145,6 +168,15 @@ describe("Text templating", () => {
 	});
 
 	describe("Async", () => {
+		it("should interpolate resolved non-string values as text", async () => {
+			const doc = new TxtTemplater("{bool} | {array}");
+			const result = await doc.renderAsync({
+				bool: Promise.resolve(true),
+				array: Promise.resolve([["a", "b"]]),
+			});
+			expect(result).to.equal("true | a,b");
+		});
+
 		it("should work", async () => {
 			const doc = new TxtTemplater("Hello {name}", {});
 			const result = await doc.renderAsync({

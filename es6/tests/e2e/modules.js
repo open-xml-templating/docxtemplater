@@ -75,6 +75,24 @@ describe("Verify apiversion", () => {
 });
 
 describe("Module attachment", () => {
+	it("should preserve UTF-8 bytes returned by a render module", () => {
+		const module = {
+			name: "ByteRenderModule",
+			requiredAPIVersion: "3.48.0",
+			matchers() {
+				return [["last_name", "byte-render"]];
+			},
+			render(part) {
+				if (part.module === "byte-render") {
+					return { value: ["Caf", new Uint8Array([0xc3, 0xa9])] };
+				}
+			},
+		};
+		const doc = createDocV4("tag-example.docx", { modules: [module] });
+		doc.render({ first_name: "John" });
+		expect(doc.getFullText()).to.equal("Café John");
+	});
+
 	it("should not allow to attach the same module twice", () => {
 		const module = {
 			name: "TestModule",

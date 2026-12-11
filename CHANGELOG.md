@@ -1,3 +1,7 @@
+## 3.71.3
+
+Fix a regression introduced in 3.71.0: templates created using TxtTemplater once again convert non-string values such as booleans, dates, and nested arrays to text. Document modules can still return `Uint8Array` parts as raw bytes.
+
 ## 3.71.2
 
 Update typings for `renderAsync` and for scopeManager.getValue() (see #816)
