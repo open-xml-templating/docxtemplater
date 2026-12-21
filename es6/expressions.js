@@ -63,93 +63,129 @@ function getIndex(scope, context) {
 }
 
 function uniq(arr) {
-	const hash = {},
-		result = [];
+	return [...new Set(arr)];
+}
 
-	for (const el of arr) {
-		if (!hash[el]) {
-			hash[el] = true;
-			result.push(el);
+function getSubscope(scope, name) {
+	if (!hasOwn(scope, name)) {
+		/*
+		 * defineProperty so that "__proto__" becomes an own property instead
+		 * of changing the prototype, and names inherited from
+		 * Object.prototype ("toString", "constructor", ...) are not
+		 * mistaken for identifiers that were already collected.
+		 */
+		Object.defineProperty(scope, name, {
+			value: {},
+			enumerable: true,
+			writable: true,
+			configurable: true,
+		});
+	}
+	return scope[name];
+}
+
+function isNode(value) {
+	return (
+		value != null &&
+		(typeof value === "object" || typeof value === "function")
+	);
+}
+
+/*
+ * Visit the child nodes of an expression node. This covers every node type
+ * the parser produces (Program, ExpressionStatement, binary, logical,
+ * conditional, unary, call, array, object, assignment, ...) without having
+ * to list them: identifiers nested in any of them are collected, instead of
+ * only those reachable through left/right, body or arguments.
+ */
+function visitChildren(x, visit) {
+	for (const key of Object.keys(x)) {
+		const value = x[key];
+		if (Array.isArray(value)) {
+			for (const child of value) {
+				if (isNode(child)) {
+					visit(child);
+				}
+			}
+		} else if (isNode(value) && value.type) {
+			visit(value);
 		}
 	}
-	return result;
 }
 
 function getObjectIdentifiers(x, scope = {}) {
-	if (x.expression) {
-		getObjectIdentifiers(x.expression, scope);
+	if (!isNode(x)) {
 		return scope;
-	}
-	if (x.body) {
-		for (const y of x.body) {
-			getObjectIdentifiers(y, scope);
-		}
-		return scope;
-	}
-	if (x.type === "CallExpression") {
-		getObjectIdentifiers(x.callee, scope);
-		if (x.arguments) {
-			for (const y of x.arguments) {
-				getObjectIdentifiers(y, scope);
-			}
-		}
 	}
 	if (x.ast) {
-		return getObjectIdentifiers(x.ast);
+		return getObjectIdentifiers(x.ast, scope);
 	}
-
-	if (x.left) {
-		getObjectIdentifiers(x.left, scope);
-		getObjectIdentifiers(x.right, scope);
-	}
-
 	if (x.type === "Identifier") {
-		const subscope = scope[x.name] || {};
-		scope[x.name] = subscope;
-		return subscope;
+		return getSubscope(scope, x.name);
 	}
 	if (x.type === "MemberExpression") {
 		const subscope = getObjectIdentifiers(x.object, scope);
+		if (x.computed) {
+			/*
+			 * x[foo.bar] reads the variable foo.bar, it does not read a
+			 * "foo" property of x, so collect it in the current scope.
+			 */
+			getObjectIdentifiers(x.property, scope);
+			return subscope;
+		}
 		return getObjectIdentifiers(x.property, subscope);
 	}
+	if (x.type === "FilterExpression") {
+		// The callee is the filter name, not an identifier from the scope.
+		visitChildren(x.arguments || [], (arg) =>
+			getObjectIdentifiers(arg, scope)
+		);
+		return scope;
+	}
+	if (x.type === "Property") {
+		if (x.computed) {
+			getObjectIdentifiers(x.key, scope);
+		}
+		getObjectIdentifiers(x.value, scope);
+		return scope;
+	}
+	visitChildren(x, (child) => getObjectIdentifiers(child, scope));
 	return scope;
 }
 
 function getIdentifiers(x) {
-	if (x.expression) {
-		return getIdentifiers(x.expression);
-	}
-	if (x.body) {
-		const result = [];
-		for (const arg of x.body) {
-			pushArray(result, getIdentifiers(arg));
-		}
-		return result;
-	}
-	if (x.type === "CallExpression" || x.type === "FilterExpression") {
-		if (x.arguments) {
-			const result = [];
-			for (const arg of x.arguments) {
-				pushArray(result, getIdentifiers(arg));
-			}
-			return result;
-		}
+	if (!isNode(x)) {
+		return [];
 	}
 	if (x.ast) {
 		return getIdentifiers(x.ast);
 	}
-
-	if (x.left) {
-		return getIdentifiers(x.left).concat(getIdentifiers(x.right));
-	}
-
 	if (x.type === "Identifier") {
 		return [x.name];
 	}
 	if (x.type === "MemberExpression") {
-		return getIdentifiers(x.object);
+		const result = getIdentifiers(x.object);
+		if (x.computed) {
+			pushArray(result, getIdentifiers(x.property));
+		}
+		return result;
 	}
-	return [];
+	if (x.type === "FilterExpression") {
+		// The callee is the filter name, not an identifier from the scope.
+		const result = [];
+		visitChildren(x.arguments || [], (arg) =>
+			pushArray(result, getIdentifiers(arg))
+		);
+		return result;
+	}
+	if (x.type === "Property") {
+		const result = x.computed ? getIdentifiers(x.key) : [];
+		pushArray(result, getIdentifiers(x.value));
+		return result;
+	}
+	const result = [];
+	visitChildren(x, (child) => pushArray(result, getIdentifiers(child)));
+	return result;
 }
 
 function configuredParser(config = {}) {

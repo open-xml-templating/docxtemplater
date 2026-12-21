@@ -116,6 +116,48 @@ describe("Angular parser", () => {
 		).to.deep.equal(["users", "foo"]);
 	});
 
+	it("should get identifiers from conditional, unary, array and object expressions", () => {
+		expressionParser.filters.getimg = () => 0;
+		const cases = [
+			["x ? y : z", ["x", "y", "z"]],
+			["!x", ["x"]],
+			["[x, y]", ["x", "y"]],
+			["{a: x, b: y}", ["x", "y"]],
+			["x[foo]", ["x", "foo"]],
+			["x.y(z)", ["x", "z"]],
+			["foo | getimg:baz", ["foo", "baz"]],
+			[
+				"toString + constructor + hasOwnProperty",
+				["toString", "constructor", "hasOwnProperty"],
+			],
+		];
+		for (const [tag, identifiers] of cases) {
+			expect(expressionParser(tag).getIdentifiers()).to.deep.equal(
+				identifiers
+			);
+		}
+	});
+
+	it("should get object identifiers from conditional, unary, array, object and filter expressions", () => {
+		expressionParser.filters.getimg = () => 0;
+		expect(
+			expressionParser("x ? y.z : !w").getObjectIdentifiers()
+		).to.deep.equal({ x: {}, y: { z: {} }, w: {} });
+		expect(
+			expressionParser("[x, {a: y}]").getObjectIdentifiers()
+		).to.deep.equal({ x: {}, y: {} });
+		expect(
+			expressionParser("foo | getimg:baz").getObjectIdentifiers()
+		).to.deep.equal({ foo: {}, baz: {} });
+		// x[foo.bar] reads the variable foo.bar, not a "foo" property of x
+		expect(
+			expressionParser("x[foo.bar]").getObjectIdentifiers()
+		).to.deep.equal({ x: {}, foo: { bar: {} } });
+		expect(
+			expressionParser("toString + constructor").getObjectIdentifiers()
+		).to.deep.equal({ toString: {}, constructor: {} });
+	});
+
 	it("should be able to getIdentifiers with ie 11", () => {
 		expressionParserIE11.filters.getimg = function name() {
 			return 0;
