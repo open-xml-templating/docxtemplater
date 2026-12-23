@@ -1,4 +1,7 @@
 const expressions = require("angular-expressions");
+const {
+	version: expressionsVersion,
+} = require("angular-expressions/package.json");
 
 const nativeHasOwn = Object.prototype.hasOwnProperty;
 const nativeBind = Function.prototype.bind;
@@ -29,15 +32,6 @@ function assign(target) {
 	return to;
 }
 
-function pushArray(array1, array2) {
-	if (!array2) {
-		return array1;
-	}
-	for (let i = 0, len = array2.length; i < len; i++) {
-		array1.push(array2[i]);
-	}
-	return array1;
-}
 const dotRegex = /([\][\s+()*|:/-]+|^)\.([\][\s+()*|:/-]+|$)/g;
 // Inspired by : https://stackoverflow.com/a/9337047
 const startRegex =
@@ -62,94 +56,99 @@ function getIndex(scope, context) {
 	return index;
 }
 
-function uniq(arr) {
-	const hash = {},
-		result = [];
-
-	for (const el of arr) {
-		if (!hash[el]) {
-			hash[el] = true;
-			result.push(el);
-		}
+const [expressionsMajor, expressionsMinor] = expressionsVersion
+	.split(".")
+	.map(Number);
+function requireIdentifierInspectionSupport() {
+	if (
+		expressionsMajor < 1 ||
+		(expressionsMajor === 1 && expressionsMinor < 7) ||
+		/^1\.7\.0-/.test(expressionsVersion)
+	) {
+		throw new Error(
+			`Identifier inspection: Please upgrade angular-expressions to 1.7.0 or above (installed: ${expressionsVersion}).`
+		);
 	}
-	return result;
 }
 
-function getObjectIdentifiers(x, scope = {}) {
-	if (x.expression) {
-		getObjectIdentifiers(x.expression, scope);
-		return scope;
+function getSubscope(scope, name) {
+	if (!hasOwn(scope, name)) {
+		// Define an own property without invoking an inherited setter such as "__proto__".
+		Object.defineProperty(scope, name, {
+			value: {},
+			enumerable: true,
+			writable: true,
+			configurable: true,
+		});
 	}
-	if (x.body) {
-		for (const y of x.body) {
-			getObjectIdentifiers(y, scope);
-		}
-		return scope;
-	}
-	if (x.type === "CallExpression") {
-		getObjectIdentifiers(x.callee, scope);
-		if (x.arguments) {
-			for (const y of x.arguments) {
-				getObjectIdentifiers(y, scope);
-			}
-		}
-	}
-	if (x.ast) {
-		return getObjectIdentifiers(x.ast);
-	}
-
-	if (x.left) {
-		getObjectIdentifiers(x.left, scope);
-		getObjectIdentifiers(x.right, scope);
-	}
-
-	if (x.type === "Identifier") {
-		const subscope = scope[x.name] || {};
-		scope[x.name] = subscope;
-		return subscope;
-	}
-	if (x.type === "MemberExpression") {
-		const subscope = getObjectIdentifiers(x.object, scope);
-		return getObjectIdentifiers(x.property, subscope);
-	}
-	return scope;
+	return scope[name];
 }
 
-function getIdentifiers(x) {
-	if (x.expression) {
-		return getIdentifiers(x.expression);
+// Only traverse expression children. Literal values and compiler metadata are data.
+// eslint-disable-next-line complexity
+function getChildNodes(node) {
+	switch (node.type) {
+		case "Program":
+			return node.body;
+		case "ExpressionStatement":
+			return [node.expression];
+		case "AssignmentExpression":
+		case "BinaryExpression":
+		case "LogicalExpression":
+			return [node.left, node.right];
+		case "ConditionalExpression":
+			// angular-expressions stores its true branch in `alternate`.
+			return [node.test, node.alternate, node.consequent];
+		case "UnaryExpression":
+			return [node.argument];
+		case "CallExpression":
+			return [node.callee].concat(node.arguments);
+		case "FilterExpression":
+			return node.arguments;
+		case "MemberExpression":
+			return node.computed ? [node.object, node.property] : [node.object];
+		case "ArrayExpression":
+			return node.elements;
+		case "ObjectExpression":
+			return node.properties;
+		case "Property":
+			return node.computed ? [node.key, node.value] : [node.value];
+		default:
+			return [];
 	}
-	if (x.body) {
-		const result = [];
-		for (const arg of x.body) {
-			pushArray(result, getIdentifiers(arg));
-		}
-		return result;
-	}
-	if (x.type === "CallExpression" || x.type === "FilterExpression") {
-		if (x.arguments) {
-			const result = [];
-			for (const arg of x.arguments) {
-				pushArray(result, getIdentifiers(arg));
-			}
-			return result;
-		}
-	}
-	if (x.ast) {
-		return getIdentifiers(x.ast);
-	}
+}
 
-	if (x.left) {
-		return getIdentifiers(x.left).concat(getIdentifiers(x.right));
+function collectObjectIdentifiers(node, scope) {
+	if (node.type === "Identifier") {
+		return getSubscope(scope, node.name);
 	}
+	if (node.type === "MemberExpression") {
+		const subscope = collectObjectIdentifiers(node.object, scope);
+		if (node.computed) {
+			collectObjectIdentifiers(node.property, scope);
+			return subscope;
+		}
+		// A member of a call result or another temporary value has no scope path.
+		if (subscope) {
+			return getSubscope(subscope, node.property.name);
+		}
+		return;
+	}
+	const children = getChildNodes(node);
+	for (let i = 0; i < children.length; i++) {
+		collectObjectIdentifiers(children[i], scope);
+	}
+}
 
-	if (x.type === "Identifier") {
-		return [x.name];
+function collectIdentifiers(node, seen, result) {
+	if (node.type === "Identifier" && !seen[node.name]) {
+		seen[node.name] = true;
+		result.push(node.name);
 	}
-	if (x.type === "MemberExpression") {
-		return getIdentifiers(x.object);
+	const children = getChildNodes(node);
+	for (let i = 0; i < children.length; i++) {
+		collectIdentifiers(children[i], seen, result);
 	}
-	return [];
 }
 
 function configuredParser(config = {}) {
@@ -488,10 +487,16 @@ function configuredParser(config = {}) {
 				return result;
 			},
 			getIdentifiers() {
-				return uniq(getIdentifiers(expr));
+				requireIdentifierInspectionSupport();
+				const result = [];
+				collectIdentifiers(expr.ast, Object.create(null), result);
+				return result;
 			},
 			getObjectIdentifiers() {
-				return getObjectIdentifiers(expr);
+				requireIdentifierInspectionSupport();
+				const scope = {};
+				collectObjectIdentifiers(expr.ast, scope);
+				return scope;
 			},
 			compiled: expr,
 		};

@@ -1,3 +1,17 @@
+## 3.72.0
+
+Improve `getIdentifiers` / `getObjectIdentifiers` to correctly get identifiers for :
+
+`x ? y : z`
+`x	[]	{}`
+`[x, y]`
+`{a: x}	`
+`x[foo]`
+`x.y(z)	`
+`toString + constructor + hasOwnProperty`
+
+Initially suggested in https://github.com/open-xml-templating/docxtemplater/pull/817
+
 ## 3.71.3
 
 Fix a regression introduced in 3.71.0: templates created using TxtTemplater once again convert non-string values such as booleans, dates, and nested arrays to text. Document modules can still return `Uint8Array` parts as raw bytes.

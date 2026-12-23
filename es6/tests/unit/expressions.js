@@ -142,4 +142,67 @@ describe("Angular parser", () => {
 			}).getIdentifiers()
 		).to.deep.equal(["users", "foo"]);
 	});
+
+	it("should collect identifiers from nested expressions", () => {
+		const parser = expressionParser.configure({
+			filters: { getimg: (value) => value },
+		});
+		const cases = [
+			["x ? y.z : !w", ["x", "y", "w"], { x: {}, y: { z: {} }, w: {} }],
+			["[x, {a: y}]", ["x", "y"], { x: {}, y: {} }],
+			["{[x]: y}", ["x", "y"], { x: {}, y: {} }],
+			["x[foo.bar]", ["x", "foo"], { x: {}, foo: { bar: {} } }],
+			["x.y(z)", ["x", "z"], { x: { y: {} }, z: {} }],
+			["foo | getimg:baz", ["foo", "baz"], { foo: {}, baz: {} }],
+			["getUser(id).name", ["getUser", "id"], { getUser: {}, id: {} }],
+			[
+				"(primary || fallback).name",
+				["primary", "fallback"],
+				{ primary: {}, fallback: {} },
+			],
+		];
+		for (const [tag, identifiers, objectIdentifiers] of cases) {
+			const expression = parser(tag);
+			expect(expression.getIdentifiers(), tag).to.deep.equal(identifiers);
+			expect(expression.getObjectIdentifiers(), tag).to.deep.equal(
+				objectIdentifiers
+			);
+		}
+	});
+
+	it("should not inspect configured literal values as expression nodes", () => {
+		const literal = { type: "Identifier", name: "label" };
+		const parser = expressionParser.configure({
+			literals: { objectLiteral: literal, arrayLiteral: [literal] },
+		});
+		const expression = parser("[objectLiteral, arrayLiteral]");
+		expect(expression.getIdentifiers()).to.deep.equal([]);
+		expect(expression.getObjectIdentifiers()).to.deep.equal({});
+	});
+
+	it("should collect and deduplicate identifiers inherited from Object.prototype", () => {
+		const expression = expressionParserIE11(
+			"toString + constructor + hasOwnProperty + toString"
+		);
+		expect(expression.getIdentifiers()).to.deep.equal([
+			"toString",
+			"constructor",
+			"hasOwnProperty",
+		]);
+		expect(expression.getObjectIdentifiers()).to.deep.equal({
+			toString: {},
+			constructor: {},
+			hasOwnProperty: {},
+		});
+	});
+
+	it("should collect __proto__ as an own key without changing the result prototype", () => {
+		const identifiers =
+			expressionParser("record.__proto__").getObjectIdentifiers().record;
+		expect(Object.getPrototypeOf(identifiers)).to.equal(Object.prototype);
+		expect(Object.keys(identifiers)).to.deep.equal(["__proto__"]);
+		expect(
+			Object.getOwnPropertyDescriptor(identifiers, "__proto__").value
+		).to.deep.equal({});
+	});
 });
